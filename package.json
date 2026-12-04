@@ -1,14 +1,13 @@
 {
-  "name": "firefox",
-  "private": true,
+  "name": "naeroguard-firefox-extention",
   "version": "0.0.0",
+  "private": true,
   "type": "module",
   "scripts": {
     "dev": "vp dev",
     "build": "vp build",
     "preview": "vp preview",
-    "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json",
-    "prepare": "vp config"
+    "check": "svelte-check --tsconfig ./tsconfig.app.json && tsc -p tsconfig.node.json"
   },
   "devDependencies": {
     "@sveltejs/vite-plugin-svelte": "^7.3.1",
@@ -21,8 +20,8 @@
     "svelte-check": "^4.7.8",
     "typescript": "~6.0.3",
     "vite": "catalog:",
-    "webextension-polyfill": "^0.12.0",
-    "vite-plus": "catalog:"
+    "vite-plus": "catalog:",
+    "webextension-polyfill": "^0.12.0"
   },
   "devEngines": {
     "packageManager": {
