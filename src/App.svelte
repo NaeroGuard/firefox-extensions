@@ -1,89 +1,111 @@
-<script>
-  import svelteLogo from './assets/svelte.svg'
-  import viteLogo from './assets/vite.svg'
-  import heroImg from './assets/hero.png'
-  import Counter from './lib/Counter.svelte'
+<script lang="ts">
+  import { onMount } from "svelte";
+  import { getWhitelist, isWhitelisted, setSiteWhitelisted } from "$lib/domains";
+  import { getActiveSite, type ActiveSite } from "$lib/tab";
+
+  let site = $state<ActiveSite>({ host: "", url: "", title: "" });
+  let whitelist = $state<string[]>([]);
+  let loading = $state(true);
+  let busy = $state(false);
+
+  let whitelisted = $derived(site.host !== "" && isWhitelisted(whitelist, site.host));
+  let canToggle = $derived(site.host !== "" && !busy);
+
+  onMount(async () => {
+    try {
+      const [active, list] = await Promise.all([getActiveSite(), getWhitelist()]);
+      site = active;
+      whitelist = list;
+    } catch (err) {
+      console.error("[naeroguard] popup init failed", err);
+    } finally {
+      loading = false;
+    }
+  });
+
+  async function toggleSite() {
+    if (!canToggle || !site.host) return;
+    busy = true;
+    try {
+      const next = !whitelisted;
+      await setSiteWhitelisted(site.host, next);
+      whitelist = await getWhitelist();
+    } catch (err) {
+      console.error("[naeroguard] toggle failed", err);
+    } finally {
+      busy = false;
+    }
+  }
 </script>
 
-<section id="center">
-  <div class="hero">
-    <img src={heroImg} class="base" width="170" height="179" alt="" />
-    <img src={svelteLogo} class="framework" alt="Svelte logo" />
-    <img src={viteLogo} class="vite" alt="Vite logo" />
-  </div>
-  <div>
-    <h1>Get started</h1>
-    <p>Edit <code>src/App.svelte</code> and save to test <code>HMR</code></p>
-  </div>
-  <Counter />
-</section>
+<main class="flex min-h-[220px] flex-col gap-3 p-3 text-sm">
+  <header class="flex items-center gap-2">
+    <img src="/brand.svg" alt="" width="24" height="24" class="size-6 shrink-0" />
+    <div class="min-w-0 flex-1">
+      <h1 class="truncate text-base font-semibold leading-tight text-foreground">
+        NaeroGuard
+      </h1>
+      <p class="truncate text-xs text-muted-foreground" title={site.url}>
+        {loading ? "Loading…" : site.host || "No site"}
+      </p>
+    </div>
+  </header>
 
-<div class="ticks"></div>
+  <section
+    class="rounded-lg border border-border bg-card p-3 text-card-foreground shadow-sm"
+  >
+    <div class="flex items-center justify-between gap-3">
+      <div class="min-w-0">
+        <p class="font-medium">
+          {#if loading}
+            …
+          {:else if !site.host}
+            Unsupported page
+          {:else if whitelisted}
+            Blocking off here
+          {:else}
+            Blocking on
+          {/if}
+        </p>
+        <p class="mt-0.5 text-xs text-muted-foreground">
+          {#if loading}
+            Checking site…
+          {:else if !site.host}
+            Open a normal http(s) page to toggle.
+          {:else if whitelisted}
+            This domain is on the quick-whitelist.
+          {:else}
+            Ads and trackers are blocked on this domain.
+          {/if}
+        </p>
+      </div>
 
-<section id="next-steps">
-  <div id="docs">
-    <svg class="icon" role="presentation" aria-hidden="true">
-      <use href="/icons.svg#documentation-icon"></use>
-    </svg>
-    <h2>Documentation</h2>
-    <p>Your questions, answered</p>
-    <ul>
-      <li>
-        <a href="https://vite.dev/" target="_blank" rel="noreferrer">
-          <img class="logo" src={viteLogo} alt="" />
-          Explore Vite
-        </a>
-      </li>
-      <li>
-        <a href="https://svelte.dev/" target="_blank" rel="noreferrer">
-          <img class="button-icon" src={svelteLogo} alt="" />
-          Learn more
-        </a>
-      </li>
-    </ul>
-  </div>
-  <div id="social">
-    <svg class="icon" role="presentation" aria-hidden="true">
-      <use href="/icons.svg#social-icon"></use>
-    </svg>
-    <h2>Connect with us</h2>
-    <p>Join the Vite community</p>
-    <ul>
-      <li>
-        <a href="https://github.com/vitejs/vite" target="_blank" rel="noreferrer">
-          <svg class="button-icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#github-icon"></use>
-          </svg>
-          GitHub
-        </a>
-      </li>
-      <li>
-        <a href="https://chat.vite.dev/" target="_blank" rel="noreferrer">
-          <svg class="button-icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#discord-icon"></use>
-          </svg>
-          Discord
-        </a>
-      </li>
-      <li>
-        <a href="https://x.com/vite_js" target="_blank" rel="noreferrer">
-          <svg class="button-icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#x-icon"></use>
-          </svg>
-          X.com
-        </a>
-      </li>
-      <li>
-        <a href="https://bsky.app/profile/vite.dev" target="_blank" rel="noreferrer">
-          <svg class="button-icon" role="presentation" aria-hidden="true">
-            <use href="/icons.svg#bluesky-icon"></use>
-          </svg>
-          Bluesky
-        </a>
-      </li>
-    </ul>
-  </div>
-</section>
+      <button
+        type="button"
+        role="switch"
+        aria-checked={!whitelisted}
+        aria-label="Toggle blocking for this site"
+        class="relative h-7 w-12 shrink-0 rounded-full border transition-colors disabled:opacity-50 {whitelisted
+          ? 'border-border bg-muted'
+          : 'border-transparent bg-primary'}"
+        disabled={!canToggle || !site.host}
+        onclick={toggleSite}
+      >
+        <span
+          class="absolute top-0.5 size-6 rounded-full bg-background shadow transition-all {whitelisted
+            ? 'left-0.5'
+            : 'left-[22px]'}"
+        ></span>
+      </button>
+    </div>
+  </section>
 
-<div class="ticks"></div>
-<section id="spacer"></section>
+  <footer
+    class="flex items-center justify-between gap-2 px-0.5 text-xs text-muted-foreground"
+  >
+    <span>webRequest · MV2</span>
+    <span>
+      {whitelist.length === 0 ? "Whitelist empty" : `${whitelist.length} whitelisted`}
+    </span>
+  </footer>
+</main>
