@@ -3,6 +3,89 @@
 export interface FirefoxDomains {
   block: string[];
   allow: string[];
+  /** Path/parameter network rules from the core (`urlFilter` + exception). */
+  urlRules?: UrlRule[];
+}
+
+/** One browser-bucket network rule as a DNR-style `urlFilter`. */
+export interface UrlRule {
+  urlFilter: string;
+  exception: boolean;
+}
+
+/**
+ * Translate an ABP/DNR-style `urlFilter` into a RegExp.
+ *
+ * - `||host/path` → URL must start with that host (subdomains included)
+ * - leading `|` → anchored at the start of the URL, trailing `|` → at the end
+ * - `*` → any run of characters, `^` → a URL separator (or end of URL)
+ * - anything else matches as a substring
+ *
+ * Returns `null` for an unusable pattern (caller skips it).
+ */
+export function urlFilterToRegExp(filter: string): RegExp | null {
+  let pattern = filter;
+  let prefix = "";
+  let suffix = "";
+  if (pattern.startsWith("||")) {
+    prefix = "^[a-z][a-z0-9+.-]*://([^/]*\\.)?";
+    pattern = pattern.slice(2);
+  } else if (pattern.startsWith("|")) {
+    prefix = "^";
+    pattern = pattern.slice(1);
+  }
+  if (pattern.endsWith("|")) {
+    suffix = "$";
+    pattern = pattern.slice(0, -1);
+  }
+  let body = "";
+  for (const ch of pattern) {
+    if (ch === "*") {
+      body += ".*";
+    } else if (ch === "^") {
+      body += "(?:[^a-zA-Z0-9_\\-%.]|$)";
+    } else if ("\\.+?()[]{} $|".includes(ch)) {
+      body += `\\${ch}`;
+    } else {
+      body += ch;
+    }
+  }
+  try {
+    return new RegExp(prefix + body + suffix, "i");
+  } catch {
+    return null;
+  }
+}
+
+/** Compile `urlRules` once per load; unusable patterns are dropped. */
+export function compileUrlRules(
+  rules: UrlRule[] | undefined,
+): { re: RegExp; exception: boolean }[] {
+  if (!rules) return [];
+  const out: { re: RegExp; exception: boolean }[] = [];
+  for (const r of rules) {
+    const re = urlFilterToRegExp(r.urlFilter);
+    if (re) out.push({ re, exception: r.exception });
+  }
+  return out;
+}
+
+/**
+ * Decide a URL against compiled `urlFilter` rules: any matching exception
+ * allows the request, otherwise any matching block rule blocks it.
+ * Returns `true` when the URL should be blocked, `false` otherwise.
+ */
+export function shouldBlockUrl(
+  url: string,
+  compiled: { re: RegExp; exception: boolean }[],
+): boolean {
+  let blocked = false;
+  for (const { re, exception } of compiled) {
+    if (!re.test(url)) continue;
+    if (exception) return false;
+    blocked = true;
+  }
+  return blocked;
 }
 
 /** storage.sync key for the quick-whitelist (array of hostnames). */
