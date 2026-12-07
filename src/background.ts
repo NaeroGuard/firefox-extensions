@@ -11,9 +11,11 @@
 
 import { bridgeGetWhitelist, bridgeSetWhitelist } from "./lib/bridge";
 import {
+  compileUrlRules,
   domainInList,
   getWhitelist,
   setWhitelist,
+  shouldBlockUrl,
   type FirefoxDomains,
   WHITELIST_KEY,
 } from "./lib/domains";
@@ -21,12 +23,14 @@ import {
 let blockSet = new Set<string>();
 let allowSet = new Set<string>();
 let whitelistSet = new Set<string>();
+let urlRules: { re: RegExp; exception: boolean }[] = [];
 
 async function loadDomainLists(): Promise<void> {
   const res = await fetch(browser.runtime.getURL("rules/firefox_domains.json"));
   const data = (await res.json()) as FirefoxDomains;
   blockSet = new Set((data.block ?? []).map((d) => d.toLowerCase()));
   allowSet = new Set((data.allow ?? []).map((d) => d.toLowerCase()));
+  urlRules = compileUrlRules(data.urlRules);
 }
 
 async function loadWhitelist(): Promise<void> {
@@ -43,13 +47,15 @@ function hostnameOf(url: string): string {
   }
 }
 
-/** Allow wins: whitelist → list allow → list block. */
+/** Allow wins: whitelist → list allow → list block → urlFilter rules. */
 function shouldBlock(url: string): boolean {
   const host = hostnameOf(url);
   if (!host) return false;
   if (domainInList(host, whitelistSet)) return false;
   if (domainInList(host, allowSet)) return false;
-  return domainInList(host, blockSet);
+  if (domainInList(host, blockSet)) return true;
+  // Path/parameter rules only apply to full URLs, not bare hostnames.
+  return shouldBlockUrl(url, urlRules);
 }
 
 function onBeforeRequest(
